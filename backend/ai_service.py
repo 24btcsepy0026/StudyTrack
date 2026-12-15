@@ -69,9 +69,10 @@ def summarize_notes(raw_text: str) -> dict:
     ai_mode = os.environ.get("AI_MODE", "mock").lower()
     
     if ai_mode == "real":
-        import groq
-        client = groq.Groq(api_key=os.environ.get("GROQ_API_KEY"))
-        prompt = f"""You are an expert study assistant. Your task is to summarize the user's raw study notes.
+        try:
+            import groq
+            client = groq.Groq(api_key=os.environ.get("GROQ_API_KEY"))
+            prompt = f"""You are an expert study assistant. Your task is to summarize the user's raw study notes.
 Context: We need to categorize study materials for a Trainee Enablement dashboard.
 Constraints: 
 1. Your response MUST be exactly a valid JSON object with no extra markdown or conversational text.
@@ -84,16 +85,15 @@ Format Instructions:
 Notes to summarize:
 {raw_text}
 """
-        response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
-            messages=[{"role": "user", "content": prompt}],
-            response_format={"type": "json_object"},
-            temperature=0,
-        )
-        try:
+            response = client.chat.completions.create(
+                model="llama-3.1-8b-instant",
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"},
+                temperature=0,
+            )
             return json.loads(response.choices[0].message.content)
         except Exception:
-            # Fallback to mock if parsing fails
+            # Fallback to mock if API call or JSON parsing fails
             pass
 
     # Fallback to mock behavior
