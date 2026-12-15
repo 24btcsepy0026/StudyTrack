@@ -60,3 +60,22 @@ class CourseRead(BaseModel):
 
 class SummarizeRequest(BaseModel):
     text: str
+
+
+class NoteRead(BaseModel):
+    id: int
+    topic: str
+    raw_text: str
+    key_points: List[str]
+    difficulty: str
+
+
+class QuizQuestion(BaseModel):
+    question: str
+    options: List[str]
+    answer: str
+
+
+class QuizResponse(BaseModel):
+    topic: str
+    questions: List[QuizQuestion]

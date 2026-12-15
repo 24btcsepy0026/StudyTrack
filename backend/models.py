@@ -26,6 +26,18 @@ class Course(Base):
     id = Column(Integer, primary_key=True, index=True)
     course_name = Column(String, nullable=False)
     credits = Column(Integer, nullable=False)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    student_id = Column(
+        Integer, ForeignKey("students.id"), nullable=False, index=True
+    )
 
     student = relationship("Student", back_populates="courses")
+
+
+class Note(Base):
+    __tablename__ = "notes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    topic = Column(String, nullable=False)
+    raw_text = Column(String, nullable=False)
+    key_points = Column(String, nullable=False, default="[]")
+    difficulty = Column(String, nullable=False, default="easy")

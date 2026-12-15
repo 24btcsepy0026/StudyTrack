@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from algorithms import (
     format_roster_report,
     count_students_meeting_min_age,
 )
-from ai_service import summarize_notes, search_notes
+from ai_service import summarize_notes, search_notes, generate_quiz
 
 Base.metadata.create_all(bind=engine)
 
@@ -75,9 +76,12 @@ def create_student(student: schemas.StudentCreate, db: Session = Depends(get_db)
 
 @app.get("/students/", response_model=list[schemas.StudentRead])
 def list_students(
-    min_age: int | None = None, db: Session = Depends(get_db)
+    min_age: int | None = None,
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
 ):
-    return crud.get_students(db, min_age=min_age)
+    return crud.get_students(db, min_age=min_age, limit=limit, offset=offset)
 
 
 @app.get("/students/sorted")
@@ -167,9 +171,12 @@ def create_course(course: schemas.CourseCreate, db: Session = Depends(get_db)):
 
 @app.get("/courses/", response_model=list[schemas.CourseRead])
 def list_courses(
-    student_id: int | None = Query(default=None), db: Session = Depends(get_db)
+    student_id: int | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
 ):
-    return crud.get_courses(db, student_id=student_id)
+    return crud.get_courses(db, student_id=student_id, limit=limit, offset=offset)
 
 
 @app.get("/courses/{course_id}", response_model=schemas.CourseRead)
@@ -186,6 +193,8 @@ def update_course(
     course: schemas.CourseUpdate,
     db: Session = Depends(get_db),
 ):
+    if course.student_id is not None and not crud.get_student(db, course.student_id):
+        raise HTTPException(status_code=404, detail="Student not found")
     updated = crud.update_course(db, course_id, course)
     if not updated:
         raise HTTPException(status_code=404, detail="Course not found")
@@ -202,13 +211,58 @@ def delete_course(course_id: int, db: Session = Depends(get_db)):
 # --- AI Assistant ---
 
 @app.post("/assistant/summarize")
-def summarize_endpoint(request: schemas.SummarizeRequest):
-    return summarize_notes(request.text)
+def summarize_endpoint(
+    request: schemas.SummarizeRequest, db: Session = Depends(get_db)
+):
+    summary = summarize_notes(request.text)
+    if request.text and request.text.strip():
+        saved = crud.create_note(
+            db,
+            topic=summary["topic"],
+            raw_text=request.text.strip(),
+            key_points=summary["key_points"],
+            difficulty=summary["difficulty"],
+        )
+        summary["id"] = saved.id
+    return summary
+
+
+@app.get("/assistant/notes", response_model=list[schemas.NoteRead])
+def list_notes_endpoint(db: Session = Depends(get_db)):
+    db_notes = crud.get_notes(db)
+    return [
+        {
+            "id": n.id,
+            "topic": n.topic,
+            "raw_text": n.raw_text,
+            "key_points": json.loads(n.key_points or "[]"),
+            "difficulty": n.difficulty,
+        }
+        for n in db_notes
+    ]
+
+
+@app.delete("/assistant/notes/{note_id}", status_code=204)
+def delete_note_endpoint(note_id: int, db: Session = Depends(get_db)):
+    if not crud.delete_note(db, note_id):
+        raise HTTPException(status_code=404, detail="Note not found")
+    return Response(status_code=204)
 
 
 @app.get("/assistant/search")
-def search_endpoint(query: str = Query(default="")):
-    return search_notes(query)
+def search_endpoint(
+    query: str = Query(default=""), db: Session = Depends(get_db)
+):
+    db_notes = crud.get_notes(db)
+    notes_payload = [
+        {"id": n.id, "topic": n.topic, "text": n.raw_text} for n in db_notes
+    ]
+    return search_notes(query, notes=notes_payload)
+
+
+@app.post("/assistant/quiz", response_model=schemas.QuizResponse)
+def quiz_endpoint(request: schemas.SummarizeRequest):
+    return generate_quiz(request.text)
 
 
 # --- Static files (single-process mode) ---

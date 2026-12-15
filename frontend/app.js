@@ -104,19 +104,20 @@ function createStudentCard(student) {
     ageEl.className = "student-age";
     ageEl.textContent = `Age: ${student.age}`;
 
-    // Enrolled Courses Chips
+    // Enrolled Courses Chips + Summary Badge
+    const enrolled = appState.courses.filter((c) => c.student_id === student.id);
+    const totalStudentCredits = enrolled.reduce((sum, c) => sum + (c.credits || 0), 0);
+
     const coursesBox = document.createElement("div");
     coursesBox.className = "student-courses-box";
     
     const coursesBoxTitle = document.createElement("div");
     coursesBoxTitle.className = "student-courses-box-title";
-    coursesBoxTitle.textContent = "Enrolled Courses";
+    coursesBoxTitle.textContent = `Enrolled Courses (${enrolled.length} • ${totalStudentCredits} Cr)`;
     coursesBox.appendChild(coursesBoxTitle);
 
     const chipsWrap = document.createElement("div");
     chipsWrap.className = "course-chips-wrap";
-
-    const enrolled = appState.courses.filter((c) => c.student_id === student.id);
     if (enrolled.length > 0) {
         enrolled.forEach((c) => {
             const chip = document.createElement("span");
@@ -149,6 +150,11 @@ function createStudentCard(student) {
     saveBtn.className = "save-age-btn";
     saveBtn.textContent = "Save Age";
 
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "btn-edit edit-student-btn";
+    editBtn.textContent = "Edit";
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "delete-btn";
@@ -156,7 +162,21 @@ function createStudentCard(student) {
 
     actions.appendChild(ageInput);
     actions.appendChild(saveBtn);
+    actions.appendChild(editBtn);
     actions.appendChild(deleteBtn);
+
+    // Inline Full-Edit Form (Hidden by default)
+    const editForm = document.createElement("div");
+    editForm.className = "inline-edit-form hidden";
+    editForm.innerHTML = `
+        <input type="text" class="edit-student-name" value="${student.name}" placeholder="Name">
+        <input type="email" class="edit-student-email" value="${student.email}" placeholder="Email">
+        <input type="number" class="edit-student-age" min="1" max="120" value="${student.age}" placeholder="Age">
+        <div class="inline-edit-actions">
+            <button type="button" class="btn-edit save-student-edit-btn">Save</button>
+            <button type="button" class="btn-cancel cancel-student-edit-btn">Cancel</button>
+        </div>
+    `;
 
     // Assemble Card
     card.appendChild(nameEl);
@@ -164,6 +184,7 @@ function createStudentCard(student) {
     card.appendChild(ageEl);
     card.appendChild(coursesBox);
     card.appendChild(actions);
+    card.appendChild(editForm);
 
     return card;
 }
@@ -191,17 +212,39 @@ function createCourseCard(course) {
     const actions = document.createElement("div");
     actions.className = "card-actions";
 
+    const editCourseBtn = document.createElement("button");
+    editCourseBtn.type = "button";
+    editCourseBtn.className = "btn-edit edit-course-btn";
+    editCourseBtn.textContent = "Edit";
+
     const deleteCourseBtn = document.createElement("button");
     deleteCourseBtn.type = "button";
     deleteCourseBtn.className = "delete-btn delete-course-btn";
     deleteCourseBtn.textContent = "Delete Course";
 
+    actions.appendChild(editCourseBtn);
     actions.appendChild(deleteCourseBtn);
+
+    const editForm = document.createElement("div");
+    editForm.className = "inline-edit-form hidden";
+    const studentOptions = appState.students
+        .map((s) => `<option value="${s.id}" ${s.id === course.student_id ? "selected" : ""}>${s.name} (ID: ${s.id})</option>`)
+        .join("");
+    editForm.innerHTML = `
+        <input type="text" class="edit-course-name" value="${course.course_name}" placeholder="Course Name">
+        <input type="number" class="edit-course-credits" min="1" max="6" value="${course.credits}" placeholder="Credits (1-6)">
+        <select class="edit-course-student">${studentOptions}</select>
+        <div class="inline-edit-actions">
+            <button type="button" class="btn-edit save-course-edit-btn">Save</button>
+            <button type="button" class="btn-cancel cancel-course-edit-btn">Cancel</button>
+        </div>
+    `;
 
     card.appendChild(titleEl);
     card.appendChild(creditsEl);
     card.appendChild(studentEl);
     card.appendChild(actions);
+    card.appendChild(editForm);
 
     return card;
 }
@@ -321,6 +364,46 @@ document.getElementById("roster-list").addEventListener("click", async (event) =
         }
     }
 
+    // Action 1b: Toggle Full Student Edit Form
+    if (target.classList.contains("edit-student-btn")) {
+        card.querySelector(".inline-edit-form").classList.toggle("hidden");
+    }
+
+    if (target.classList.contains("cancel-student-edit-btn")) {
+        card.querySelector(".inline-edit-form").classList.add("hidden");
+    }
+
+    // Action 1c: Save Full Student Edit (Name, Email, Age)
+    if (target.classList.contains("save-student-edit-btn")) {
+        const name = card.querySelector(".edit-student-name").value.trim();
+        const email = card.querySelector(".edit-student-email").value.trim();
+        const age = parseInt(card.querySelector(".edit-student-age").value, 10);
+
+        try {
+            hideError();
+            const response = await fetch(`${API_BASE}/students/${studentId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, email, age }),
+            });
+
+            if (!response.ok) {
+                let msg = "Failed to update student.";
+                try {
+                    const err = await response.json();
+                    if (err && err.detail) msg = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
+                } catch (e) {}
+                showError(msg);
+                return;
+            }
+
+            await Promise.all([loadStudents(), loadCourses()]);
+            showSuccess(`Updated student #${studentId} successfully.`);
+        } catch (err) {
+            showError("Could not reach the StudyTrack backend. Make sure the server is running.");
+        }
+    }
+
     // Action 2: Delete Student
     if (target.classList.contains("delete-btn")) {
         try {
@@ -336,6 +419,7 @@ document.getElementById("roster-list").addEventListener("click", async (event) =
 
             card.remove();
             appState.students = appState.students.filter(s => String(s.id) !== String(studentId));
+            await loadCourses();
             updateStats();
             populateStudentDropdowns();
             showSuccess(`Student record #${studentId} deleted successfully.`);
@@ -430,15 +514,49 @@ document.getElementById("course-form").addEventListener("submit", async (event) 
     }
 });
 
-// --- Delete Course Event Delegation ---
+// --- Course Edit & Delete Event Delegation ---
 document.getElementById("courses-container").addEventListener("click", async (event) => {
     const target = event.target;
-    if (!target.classList.contains("delete-course-btn")) return;
-
     const card = target.closest(".course-card");
     if (!card) return;
 
     const courseId = card.dataset.id;
+
+    if (target.classList.contains("edit-course-btn")) {
+        card.querySelector(".inline-edit-form").classList.toggle("hidden");
+        return;
+    }
+
+    if (target.classList.contains("cancel-course-edit-btn")) {
+        card.querySelector(".inline-edit-form").classList.add("hidden");
+        return;
+    }
+
+    if (target.classList.contains("save-course-edit-btn")) {
+        const course_name = card.querySelector(".edit-course-name").value.trim();
+        const credits = parseInt(card.querySelector(".edit-course-credits").value, 10);
+        const student_id = parseInt(card.querySelector(".edit-course-student").value, 10);
+
+        try {
+            hideError();
+            const response = await fetch(`${API_BASE}/courses/${courseId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ course_name, credits, student_id }),
+            });
+            if (!response.ok) {
+                showError("Failed to update course. Ensure credits are between 1 and 6.");
+                return;
+            }
+            await Promise.all([loadCourses(), loadStudents()]);
+            showSuccess(`Updated course #${courseId} successfully.`);
+        } catch (err) {
+            showError("Could not reach the StudyTrack backend. Make sure the server is running.");
+        }
+        return;
+    }
+
+    if (!target.classList.contains("delete-course-btn")) return;
 
     try {
         hideError();
@@ -624,11 +742,115 @@ document.getElementById("summarize-btn").addEventListener("click", async () => {
         resultBox.appendChild(kpTitle);
         resultBox.appendChild(kpList);
 
-        showSuccess("AI Summary generated successfully.");
+        await loadSavedNotes();
+        showSuccess("AI Summary generated & saved to Knowledge Base.");
     } catch (err) {
         showError("Could not reach the StudyTrack backend. Make sure the server is running.");
     }
 });
+
+// 1b. Generate Quiz from Notes
+document.getElementById("quiz-btn").addEventListener("click", async () => {
+    const text = document.getElementById("notes-input").value;
+    const quizBox = document.getElementById("quiz-result");
+
+    try {
+        hideError();
+        const response = await fetch(`${API_BASE}/assistant/quiz`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+        });
+
+        if (!response.ok) {
+            showError("Failed to generate quiz.");
+            return;
+        }
+
+        const data = await response.json();
+        quizBox.innerHTML = "";
+        quizBox.classList.remove("hidden");
+
+        const header = document.createElement("h4");
+        header.textContent = `Quiz: ${data.topic}`;
+        quizBox.appendChild(header);
+
+        if (!data.questions || data.questions.length === 0) {
+            quizBox.innerHTML += "<p>Paste study notes above to generate quiz questions.</p>";
+            return;
+        }
+
+        data.questions.forEach((q, idx) => {
+            const qCard = document.createElement("div");
+            qCard.className = "quiz-question-card";
+            const qTitle = document.createElement("p");
+            qTitle.innerHTML = `<strong>Q${idx + 1}:</strong> ${q.question}`;
+            qCard.appendChild(qTitle);
+
+            q.options.forEach((opt) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "quiz-option-btn";
+                btn.textContent = opt;
+                btn.addEventListener("click", () => {
+                    qCard.querySelectorAll(".quiz-option-btn").forEach((b) => {
+                        b.classList.remove("correct", "wrong");
+                        if (b.textContent === q.answer) b.classList.add("correct");
+                    });
+                    if (opt !== q.answer) btn.classList.add("wrong");
+                });
+                qCard.appendChild(btn);
+            });
+
+            quizBox.appendChild(qCard);
+        });
+
+        showSuccess("Quiz generated! Click an option to check your answer.");
+    } catch (err) {
+        showError("Could not reach the StudyTrack backend. Make sure the server is running.");
+    }
+});
+
+// 1c. Saved Notes Knowledge Base
+async function loadSavedNotes() {
+    const listEl = document.getElementById("saved-notes-list");
+    const countEl = document.getElementById("saved-notes-count");
+    if (!listEl) return;
+
+    try {
+        const res = await fetch(`${API_BASE}/assistant/notes`);
+        if (!res.ok) return;
+        const notes = await res.json();
+        if (countEl) countEl.textContent = `${notes.length} notes`;
+
+        listEl.innerHTML = "";
+        notes.forEach((n) => {
+            const card = document.createElement("div");
+            card.className = "saved-note-card";
+            card.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>#${n.id} ${n.topic}</strong>
+                    <span class="score-tag">${n.difficulty}</span>
+                </div>
+                <p style="font-size:0.85rem; color:#475569;">${n.raw_text}</p>
+            `;
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "delete-btn";
+            delBtn.textContent = "Delete Note";
+            delBtn.style.alignSelf = "flex-start";
+            delBtn.addEventListener("click", async () => {
+                const dRes = await fetch(`${API_BASE}/assistant/notes/${n.id}`, { method: "DELETE" });
+                if (dRes.ok) {
+                    await loadSavedNotes();
+                    showSuccess(`Deleted Note #${n.id}.`);
+                }
+            });
+            card.appendChild(delBtn);
+            listEl.appendChild(card);
+        });
+    } catch (e) {}
+}
 
 // Sample Buttons for Summarizer
 document.querySelectorAll(".sample-btn").forEach((btn) => {
@@ -697,4 +919,5 @@ document.querySelectorAll(".sample-query-btn").forEach((btn) => {
 document.addEventListener("DOMContentLoaded", async () => {
     await loadStudents();
     loadCourses();
+    loadSavedNotes();
 });

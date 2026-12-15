@@ -2,14 +2,23 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from models import Student, Course
+from models import Student, Course, Note
 import schemas
 
 
-def get_students(db: Session, min_age: int | None = None):
+def get_students(
+    db: Session,
+    min_age: int | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+):
     query = db.query(Student)
     if min_age is not None:
         query = query.filter(Student.age >= min_age)
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
     return query.all()
 
 
@@ -64,10 +73,19 @@ def get_student_course_count(db: Session, student_id: int):
     )
 
 
-def get_courses(db: Session, student_id: int | None = None):
+def get_courses(
+    db: Session,
+    student_id: int | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+):
     query = db.query(Course)
     if student_id is not None:
         query = query.filter(Course.student_id == student_id)
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
     return query.all()
 
 
@@ -104,5 +122,39 @@ def delete_course(db: Session, course_id: int):
     if not db_course:
         return False
     db.delete(db_course)
+    db.commit()
+    return True
+
+
+def get_notes(db: Session):
+    return db.query(Note).order_by(Note.id.asc()).all()
+
+
+def create_note(
+    db: Session,
+    topic: str,
+    raw_text: str,
+    key_points: list[str],
+    difficulty: str,
+):
+    import json
+
+    db_note = Note(
+        topic=topic,
+        raw_text=raw_text,
+        key_points=json.dumps(key_points),
+        difficulty=difficulty,
+    )
+    db.add(db_note)
+    db.commit()
+    db.refresh(db_note)
+    return db_note
+
+
+def delete_note(db: Session, note_id: int):
+    db_note = db.query(Note).filter(Note.id == note_id).first()
+    if not db_note:
+        return False
+    db.delete(db_note)
     db.commit()
     return True

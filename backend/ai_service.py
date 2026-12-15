@@ -104,17 +104,15 @@ Notes to summarize:
     }
 
 
-def mock_embed(text: str) -> list[float]:
-    """Deterministic word-count vector over the fixed 12-word vocabulary."""
-    tokens = re.split(r"[^a-zA-Z0-9]+", text.lower())
-    tokens = [t for t in tokens if t]
+def _tokenize(text: str) -> list[str]:
+    return [t for t in re.split(r"[^a-zA-Z0-9]+", text.lower()) if t]
 
-    vector = []
-    for word in VOCABULARY:
-        count = tokens.count(word)
-        vector.append(float(count))
 
-    return vector
+def mock_embed(text: str, vocab: list[str] | None = None) -> list[float]:
+    """Deterministic word-count vector over a vocabulary."""
+    tokens = _tokenize(text)
+    target_vocab = vocab if vocab is not None else VOCABULARY
+    return [float(tokens.count(word)) for word in target_vocab]
 
 
 def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
@@ -130,17 +128,33 @@ def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     return dot_product / (magnitude_a * magnitude_b)
 
 
-def search_notes(query: str) -> list[dict]:
+def search_notes(query: str, notes: list[dict] | None = None) -> list[dict]:
     """Rank notes by cosine similarity to the query."""
-    query_vec = mock_embed(query)
+    source_notes = notes if notes is not None else NOTES
+
+    # Expand vocabulary dynamically so user-saved notes on any topic are searchable
+    dynamic_vocab = list(VOCABULARY)
+    seen = set(dynamic_vocab)
+    for token in _tokenize(query):
+        if token not in seen and len(token) > 1:
+            dynamic_vocab.append(token)
+            seen.add(token)
+    for note in source_notes:
+        for token in _tokenize(note["text"]):
+            if token not in seen and len(token) > 1:
+                dynamic_vocab.append(token)
+                seen.add(token)
+
+    query_vec = mock_embed(query, dynamic_vocab)
     query_is_zero = all(v == 0.0 for v in query_vec)
 
     results = []
-    for note in NOTES:
-        note_vec = mock_embed(note["text"])
+    for note in source_notes:
+        note_vec = mock_embed(note["text"], dynamic_vocab)
         score = cosine_similarity(query_vec, note_vec)
         results.append({
             "id": note["id"],
+            "topic": note.get("topic", ""),
             "text": note["text"],
             "score": round(score, 6),
         })
@@ -151,3 +165,68 @@ def search_notes(query: str) -> list[dict]:
         results.sort(key=lambda x: x["score"], reverse=True)
 
     return results
+
+
+def generate_quiz(raw_text: str) -> dict:
+    """Generate up to 3 multiple-choice quiz questions from study notes."""
+    if not raw_text or not raw_text.strip():
+        return {
+            "topic": "untitled",
+            "questions": [],
+        }
+
+    ai_mode = os.environ.get("AI_MODE", "mock").lower()
+    if ai_mode == "real":
+        try:
+            import groq
+
+            client = groq.Groq(api_key=os.environ.get("GROQ_API_KEY"))
+            prompt = f"""You are an expert study assistant. Create 3 multiple-choice quiz questions from the study notes below.
+Constraints:
+1. Respond ONLY with a valid JSON object (no markdown, no extra text).
+2. Keys: "topic" (string) and "questions" (list of 3 objects with "question", "options" [4 strings], and "answer" [exact matching string from options]).
+
+Study notes:
+{raw_text}
+"""
+            response = client.chat.completions.create(
+                model="llama-3.1-8b-instant",
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"},
+                temperature=0,
+            )
+            parsed = json.loads(response.choices[0].message.content)
+            if "topic" in parsed and isinstance(parsed.get("questions"), list):
+                return parsed
+        except Exception:
+            pass
+
+    # Deterministic offline mock quiz fallback
+    topic = _derive_topic(raw_text)[:60]
+    key_points = _extract_key_points(raw_text)
+    difficulty = _derive_difficulty(raw_text)
+    first_point = key_points[0] if key_points else raw_text.strip()[:100]
+
+    questions = [
+        {
+            "question": f"What is the primary focus of these notes on '{topic}'?",
+            "options": [
+                first_point,
+                "Unrelated UI styling guidelines",
+                "Hardware assembly instructions",
+                "Manual spreadsheet formatting",
+            ],
+            "answer": first_point,
+        },
+        {
+            "question": f"Based on note length, what is the reading difficulty of '{topic}'?",
+            "options": ["easy", "medium", "hard", "expert"],
+            "answer": difficulty,
+        },
+        {
+            "question": "How many key points were extracted from these study notes?",
+            "options": ["0", "1", "2", "3"],
+            "answer": str(len(key_points)),
+        },
+    ]
+    return {"topic": topic, "questions": questions}

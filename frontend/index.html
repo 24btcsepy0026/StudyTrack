@@ -207,15 +207,18 @@
                             data-text="Binary search requires a sorted array and repeatedly halves the search range using a midpoint comparison. It runs in logarithmic time.">Binary
                             Search Notes</button>
                     </div>
-                    <button id="summarize-btn" type="button" class="btn-ai">Summarize</button>
+                    <div class="panel-actions-row">
+                        <button id="summarize-btn" type="button" class="btn-ai">Summarize &amp; Save</button>
+                        <button id="quiz-btn" type="button" class="btn-algo">Generate Quiz</button>
+                    </div>
                     <div id="summary-result" class="result-box hidden"></div>
+                    <div id="quiz-result" class="result-box hidden"></div>
                 </div>
 
                 <!-- Semantic Search Panel -->
                 <div class="ai-panel">
                     <h3>Search Notes</h3>
-                    <p class="panel-desc">Cosine similarity vector search ranking knowledge items over 12-word fixed
-                        vocabulary.</p>
+                    <p class="panel-desc">Cosine similarity vector search across all saved notes in SQLite.</p>
                     <input type="text" id="search-input" placeholder="Enter search query...">
                     <div class="sample-chips">
                         <span>Sample Query:</span>
@@ -227,6 +230,15 @@
                     <button id="search-btn" type="button" class="btn-ai">Search Notes</button>
                     <div id="search-results" class="result-box hidden"></div>
                 </div>
+            </div>
+
+            <!-- Saved Notes Knowledge Base -->
+            <div class="saved-notes-panel">
+                <div class="section-title-row" style="margin-bottom: 0.75rem;">
+                    <h3>Saved Notes Knowledge Base</h3>
+                    <span class="stat-badge" id="saved-notes-count">0 notes</span>
+                </div>
+                <div id="saved-notes-list" class="saved-notes-grid"></div>
             </div>
         </section>
 
