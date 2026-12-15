@@ -404,30 +404,90 @@ document.getElementById("roster-list").addEventListener("click", async (event) =
         }
     }
 
-    // Action 2: Delete Student
+    // Action 2: Delete Student (Ask which course to delete if enrolled in 2+ courses)
     if (target.classList.contains("delete-btn")) {
-        try {
-            hideError();
-            const response = await fetch(`${API_BASE}/students/${studentId}`, {
-                method: "DELETE",
+        const enrolled = appState.courses.filter(c => String(c.student_id) === String(studentId));
+        if (enrolled.length >= 2) {
+            let choiceBox = card.querySelector(".delete-choice-box");
+            if (!choiceBox) {
+                choiceBox = document.createElement("div");
+                choiceBox.className = "inline-edit-form delete-choice-box";
+                card.appendChild(choiceBox);
+            }
+            choiceBox.innerHTML = `<p style="font-size:0.85rem;font-weight:600;color:#991b1b;">Enrolled in ${enrolled.length} courses. Which one do you want to delete?</p>`;
+
+            enrolled.forEach((c) => {
+                const courseBtn = document.createElement("button");
+                courseBtn.type = "button";
+                courseBtn.className = "btn-edit delete-single-course-btn";
+                courseBtn.style.backgroundColor = "#dc2626";
+                courseBtn.dataset.courseId = c.id;
+                courseBtn.textContent = `Delete Course: ${c.course_name} (${c.credits} Cr)`;
+                choiceBox.appendChild(courseBtn);
             });
 
-            if (!response.ok) {
-                showError("Failed to delete student. Please try again.");
+            const actionRow = document.createElement("div");
+            actionRow.className = "inline-edit-actions";
+            actionRow.innerHTML = `
+                <button type="button" class="btn-edit confirm-delete-student-btn" style="background-color:#7f1d1d;">Delete Student &amp; All Courses</button>
+                <button type="button" class="btn-cancel cancel-delete-choice-btn">Cancel</button>
+            `;
+            choiceBox.appendChild(actionRow);
+            choiceBox.classList.remove("hidden");
+            return;
+        }
+
+        await deleteStudentRecord(studentId, card);
+    }
+
+    if (target.classList.contains("delete-single-course-btn")) {
+        const courseId = target.dataset.courseId;
+        try {
+            hideError();
+            const res = await fetch(`${API_BASE}/courses/${courseId}`, { method: "DELETE" });
+            if (!res.ok) {
+                showError("Failed to delete selected course.");
                 return;
             }
-
-            card.remove();
-            appState.students = appState.students.filter(s => String(s.id) !== String(studentId));
-            await loadCourses();
-            updateStats();
-            populateStudentDropdowns();
-            showSuccess(`Student record #${studentId} deleted successfully.`);
+            await Promise.all([loadCourses(), loadStudents()]);
+            showSuccess("Deleted selected course only. Student and remaining course kept.");
         } catch (err) {
             showError("Could not reach the StudyTrack backend. Make sure the server is running.");
         }
     }
+
+    if (target.classList.contains("confirm-delete-student-btn")) {
+        await deleteStudentRecord(studentId, card);
+    }
+
+    if (target.classList.contains("cancel-delete-choice-btn")) {
+        const box = card.querySelector(".delete-choice-box");
+        if (box) box.classList.add("hidden");
+    }
 });
+
+async function deleteStudentRecord(studentId, card) {
+    try {
+        hideError();
+        const response = await fetch(`${API_BASE}/students/${studentId}`, {
+            method: "DELETE",
+        });
+
+        if (!response.ok) {
+            showError("Failed to delete student. Please try again.");
+            return;
+        }
+
+        card.remove();
+        appState.students = appState.students.filter(s => String(s.id) !== String(studentId));
+        await loadCourses();
+        updateStats();
+        populateStudentDropdowns();
+        showSuccess(`Student record #${studentId} deleted successfully.`);
+    } catch (err) {
+        showError("Could not reach the StudyTrack backend. Make sure the server is running.");
+    }
+}
 
 // --- Add Student Form Submit Handler ---
 document.getElementById("student-form").addEventListener("submit", async (event) => {
@@ -744,68 +804,6 @@ document.getElementById("summarize-btn").addEventListener("click", async () => {
 
         await loadSavedNotes();
         showSuccess("AI Summary generated & saved to Knowledge Base.");
-    } catch (err) {
-        showError("Could not reach the StudyTrack backend. Make sure the server is running.");
-    }
-});
-
-// 1b. Generate Quiz from Notes
-document.getElementById("quiz-btn").addEventListener("click", async () => {
-    const text = document.getElementById("notes-input").value;
-    const quizBox = document.getElementById("quiz-result");
-
-    try {
-        hideError();
-        const response = await fetch(`${API_BASE}/assistant/quiz`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text }),
-        });
-
-        if (!response.ok) {
-            showError("Failed to generate quiz.");
-            return;
-        }
-
-        const data = await response.json();
-        quizBox.innerHTML = "";
-        quizBox.classList.remove("hidden");
-
-        const header = document.createElement("h4");
-        header.textContent = `Quiz: ${data.topic}`;
-        quizBox.appendChild(header);
-
-        if (!data.questions || data.questions.length === 0) {
-            quizBox.innerHTML += "<p>Paste study notes above to generate quiz questions.</p>";
-            return;
-        }
-
-        data.questions.forEach((q, idx) => {
-            const qCard = document.createElement("div");
-            qCard.className = "quiz-question-card";
-            const qTitle = document.createElement("p");
-            qTitle.innerHTML = `<strong>Q${idx + 1}:</strong> ${q.question}`;
-            qCard.appendChild(qTitle);
-
-            q.options.forEach((opt) => {
-                const btn = document.createElement("button");
-                btn.type = "button";
-                btn.className = "quiz-option-btn";
-                btn.textContent = opt;
-                btn.addEventListener("click", () => {
-                    qCard.querySelectorAll(".quiz-option-btn").forEach((b) => {
-                        b.classList.remove("correct", "wrong");
-                        if (b.textContent === q.answer) b.classList.add("correct");
-                    });
-                    if (opt !== q.answer) btn.classList.add("wrong");
-                });
-                qCard.appendChild(btn);
-            });
-
-            quizBox.appendChild(qCard);
-        });
-
-        showSuccess("Quiz generated! Click an option to check your answer.");
     } catch (err) {
         showError("Could not reach the StudyTrack backend. Make sure the server is running.");
     }

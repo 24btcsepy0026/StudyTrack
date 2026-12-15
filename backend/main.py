@@ -19,7 +19,7 @@ from algorithms import (
     format_roster_report,
     count_students_meeting_min_age,
 )
-from ai_service import summarize_notes, search_notes, generate_quiz
+from ai_service import summarize_notes, search_notes
 
 Base.metadata.create_all(bind=engine)
 
@@ -258,11 +258,6 @@ def search_endpoint(
         {"id": n.id, "topic": n.topic, "text": n.raw_text} for n in db_notes
     ]
     return search_notes(query, notes=notes_payload)
-
-
-@app.post("/assistant/quiz", response_model=schemas.QuizResponse)
-def quiz_endpoint(request: schemas.SummarizeRequest):
-    return generate_quiz(request.text)
 
 
 # --- Static files (single-process mode) ---

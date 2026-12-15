@@ -15,7 +15,7 @@ from database import Base  # noqa: E402
 from seed_data import seed_if_empty  # noqa: E402
 import main  # noqa: E402
 from algorithms import insertion_sort_by_field, binary_search_by_name  # noqa: E402
-from ai_service import cosine_similarity, mock_embed, summarize_notes, generate_quiz  # noqa: E402
+from ai_service import cosine_similarity, mock_embed, summarize_notes  # noqa: E402
 
 
 @pytest.fixture()
@@ -172,14 +172,6 @@ def test_ai_summarize_save_search_and_quiz(client, monkeypatch):
     assert search[0]["id"] == note_id
     assert search[0]["score"] > 0
 
-    # Quiz generation
-    quiz = client.post(
-        "/assistant/quiz",
-        json={"text": "Docker Containers\nDocker packages apps into portable containers."},
-    )
-    assert quiz.status_code == 200
-    assert len(quiz.json()["questions"]) == 3
-
     # Delete note
     assert client.delete(f"/assistant/notes/{note_id}").status_code == 204
     assert client.delete(f"/assistant/notes/{note_id}").status_code == 404
@@ -191,4 +183,3 @@ def test_cosine_similarity_zero_vector_guard():
     assert cosine_similarity(v, v) == pytest.approx(1.0)
     empty = summarize_notes("   ")
     assert empty["topic"] == "untitled"
-    assert generate_quiz("   ")["questions"] == []

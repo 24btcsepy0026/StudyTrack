@@ -68,14 +68,3 @@ class NoteRead(BaseModel):
     raw_text: str
     key_points: List[str]
     difficulty: str
-
-
-class QuizQuestion(BaseModel):
-    question: str
-    options: List[str]
-    answer: str
-
-
-class QuizResponse(BaseModel):
-    topic: str
-    questions: List[QuizQuestion]
