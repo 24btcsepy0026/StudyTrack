@@ -1,5 +1,21 @@
+import json
+import logging
 import math
+import os
 import re
+import time
+from dotenv import load_dotenv
+
+load_dotenv()
+
+logger = logging.getLogger("studytrack.ai")
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter('{"time":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","message":%(message)s}')
+    )
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
 
 VOCABULARY = [
     "sort", "search", "binary", "insertion", "sql", "join",
@@ -51,15 +67,11 @@ def _derive_difficulty(text: str) -> str:
         return "hard"
 
 
-import os
-import json
-from dotenv import load_dotenv
-
-load_dotenv()
-
 def summarize_notes(raw_text: str) -> dict:
     """Summarize study notes into a fixed-shape JSON object."""
+    start = time.perf_counter()
     if not raw_text or not raw_text.strip():
+        logger.info(json.dumps({"event": "summarize_empty_input", "mode": "mock"}))
         return {
             "topic": "untitled",
             "key_points": [],
@@ -67,7 +79,7 @@ def summarize_notes(raw_text: str) -> dict:
         }
 
     ai_mode = os.environ.get("AI_MODE", "mock").lower()
-    
+
     if ai_mode == "real":
         try:
             import groq
@@ -91,17 +103,22 @@ Notes to summarize:
                 response_format={"type": "json_object"},
                 temperature=0,
             )
-            return json.loads(response.choices[0].message.content)
-        except Exception:
-            # Fallback to mock if API call or JSON parsing fails
-            pass
+            parsed = json.loads(response.choices[0].message.content)
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            logger.info(json.dumps({"event": "summarize_success", "mode": "real", "model": "llama-3.1-8b-instant", "latency_ms": elapsed_ms}))
+            return parsed
+        except Exception as exc:
+            logger.warning(json.dumps({"event": "summarize_fallback", "reason": type(exc).__name__}))
 
     # Fallback to mock behavior
-    return {
+    result = {
         "topic": _derive_topic(raw_text),
         "key_points": _extract_key_points(raw_text),
         "difficulty": _derive_difficulty(raw_text),
     }
+    elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+    logger.info(json.dumps({"event": "summarize_success", "mode": "mock", "latency_ms": elapsed_ms}))
+    return result
 
 
 def _tokenize(text: str) -> list[str]:
